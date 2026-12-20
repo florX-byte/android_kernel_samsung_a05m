@@ -23,21 +23,33 @@ cd ..
 
 DIST_PATH="out/target/product/a05m/obj/KLEAF_OBJ/dist"
 AK3_DIR="AnyKernel3"
-ZIP_NAME="A05m-6.6-${KERNEL_NAME:-PURE}-$(date +%Y%m%d).zip"
+ZIP_NAME="A05m-6.6-${KERNEL_NAME:-TragicHorizon}-$(date +%Y%m%d).zip"
 
-for artifact_name in "Image.gz" "vendor_boot.img" "system_dlkm.img" "vendor_dlkm.img"; do
+echo "=== Daftar file hasil build di ${DIST_PATH} ==="
+find "${DIST_PATH}" -maxdepth 2 -type f
+
+# Image.gz wajib ada
+IMAGE_PATH="$(find "${DIST_PATH}" -name "Image.gz" | head -n 1)"
+if [ -z "${IMAGE_PATH}" ]; then
+  echo "Error: missing built artifact 'Image.gz' under '${DIST_PATH}'" >&2
+  exit 1
+fi
+cp -f "${IMAGE_PATH}" "${AK3_DIR}/Image.gz"
+
+# Salin partisi LKM jika dihasilkan oleh build
+for artifact_name in "vendor_boot.img" "system_dlkm.img" "vendor_dlkm.img"; do
   found_path="$(find "${DIST_PATH}" -name "${artifact_name}" | head -n 1)"
-  if [ -z "${found_path}" ]; then
-    echo "Error: missing built artifact '${artifact_name}' under '${DIST_PATH}'" >&2
-    exit 1
+  if [ -n "${found_path}" ]; then
+    case "${artifact_name}" in
+      vendor_boot.img) dest_name="new_vendor_boot.img" ;;
+      system_dlkm.img) dest_name="new_system_dlkm.img" ;;
+      vendor_dlkm.img) dest_name="new_vendor_dlkm.img" ;;
+    esac
+    echo "Copying ${artifact_name} -> ${dest_name}"
+    cp -f "${found_path}" "${AK3_DIR}/${dest_name}"
+  else
+    echo "Info: '${artifact_name}' tidak ditemukan di dist, dilewati."
   fi
-  case "${artifact_name}" in
-    Image.gz)        dest_name="Image.gz" ;;
-    vendor_boot.img) dest_name="new_vendor_boot.img" ;;
-    system_dlkm.img) dest_name="new_system_dlkm.img" ;;
-    vendor_dlkm.img) dest_name="new_vendor_dlkm.img" ;;
-  esac
-  cp -f "${found_path}" "${AK3_DIR}/${dest_name}"
 done
 
 (
