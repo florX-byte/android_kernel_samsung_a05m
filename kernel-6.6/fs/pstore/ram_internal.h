@@ -63,6 +63,7 @@ struct persistent_ram_zone {
 	char *label;
 	enum pstore_type_id type;
 	u32 flags;
+	bool region_requested;
 
 	raw_spinlock_t buffer_lock;
 	struct persistent_ram_buffer *buffer;

@@ -20,6 +20,7 @@
 #include <linux/compiler.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
+#include <linux/of_reserved_mem.h>
 #include <linux/mm.h>
 
 #include "internal.h"
@@ -912,6 +913,53 @@ static inline void ramoops_unregister_dummy(void)
 static void __init ramoops_register_dummy(void)
 {
 	struct ramoops_platform_data pdata;
+
+	if (!mem_size) {
+		struct device_node *dt_np;
+		struct device_node *np;
+		struct reserved_mem *rmem;
+
+		dt_np = of_find_compatible_node(NULL, NULL, "ramoops");
+		if (dt_np) {
+			of_node_put(dt_np);
+			return;
+		}
+
+		np = of_find_node_by_name(NULL, "mblock-14-pstore");
+		if (np) {
+			rmem = of_reserved_mem_lookup(np);
+			if (rmem && rmem->base && rmem->size >= 0xa0000) {
+				mem_address = rmem->base;
+				mem_size = rmem->size;
+				/*
+				 * Use write-combine (MT_NORMAL_NC on ARM64) instead of
+				 * noncached Device memory to avoid alignment/exclusive
+				 * access faults on persistent_ram_buffer atomics.
+				 */
+				mem_type = 0;
+				record_size = 0x20000;
+				ramoops_console_size = 0x40000;
+				ramoops_pmsg_size = 0x40000;
+				ramoops_ftrace_size = 0;
+				pr_info("bound to mblock-14-pstore (0x%lx@0x%llx)\n",
+					mem_size, mem_address);
+			} else if (rmem && rmem->base && rmem->size >= 0x30000) {
+				mem_address = rmem->base;
+				mem_size = rmem->size;
+				mem_type = 0;
+				record_size = 0x10000;
+				ramoops_console_size = 0x10000;
+				ramoops_pmsg_size = 0x10000;
+				ramoops_ftrace_size = 0;
+				pr_info("bound to mblock-14-pstore compact (0x%lx@0x%llx)\n",
+					mem_size, mem_address);
+			} else if (rmem) {
+				pr_warn("mblock-14-pstore too small or invalid (%pa@%pa)\n",
+					&rmem->size, &rmem->base);
+			}
+			of_node_put(np);
+		}
+	}
 
 	/*
 	 * Prepare a dummy platform data structure to carry the module

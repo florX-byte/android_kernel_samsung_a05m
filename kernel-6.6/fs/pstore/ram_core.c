@@ -455,15 +455,17 @@ static void *persistent_ram_vmap(phys_addr_t start, size_t size,
 }
 
 static void *persistent_ram_iomap(phys_addr_t start, size_t size,
-		unsigned int memtype, char *label)
+		unsigned int memtype, char *label, bool *region_requested)
 {
 	void *va;
 
 	if (!request_mem_region(start, size, label ?: "ramoops")) {
-		pr_err("request mem region (%s 0x%llx@0x%llx) failed\n",
+		pr_warn("mem region (%s 0x%llx@0x%llx) already reserved, forcing ioremap\n",
 			label ?: "ramoops",
 			(unsigned long long)size, (unsigned long long)start);
-		return NULL;
+		*region_requested = false;
+	} else {
+		*region_requested = true;
 	}
 
 	if (memtype)
@@ -489,7 +491,8 @@ static int persistent_ram_buffer_map(phys_addr_t start, phys_addr_t size,
 		prz->vaddr = persistent_ram_vmap(start, size, memtype);
 	else
 		prz->vaddr = persistent_ram_iomap(start, size, memtype,
-						  prz->label);
+						  prz->label,
+						  &prz->region_requested);
 
 	if (!prz->vaddr) {
 		pr_err("%s: Failed to map 0x%llx pages at 0x%llx\n", __func__,
@@ -564,7 +567,10 @@ void persistent_ram_free(struct persistent_ram_zone **_prz)
 			vunmap(prz->vaddr - offset_in_page(prz->paddr));
 		} else {
 			iounmap(prz->vaddr);
-			release_mem_region(prz->paddr, prz->size);
+			if (prz->region_requested) {
+				release_mem_region(prz->paddr, prz->size);
+				prz->region_requested = false;
+			}
 		}
 		prz->vaddr = NULL;
 	}
