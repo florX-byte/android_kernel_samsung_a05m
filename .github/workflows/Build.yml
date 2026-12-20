@@ -1,0 +1,68 @@
+name: Build Kernel
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Free up runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache
+          sudo rm -rf /usr/local/lib/android/sdk/system-images \
+                      /usr/local/lib/android/sdk/emulator
+          sudo apt-get clean
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev \
+            libncurses-dev python3 python3-pip zip unzip rsync kmod cpio \
+            device-tree-compiler default-jdk git curl patch
+
+      - name: Download toolchain (Google Drive - Samsung OSS)
+        run: |
+          pip install gdown
+          for i in 1 2 3; do
+            gdown "https://drive.google.com/uc?id=1vsQfRgdNHlD0md9tF7j5fpkL_17whzbH" -O toolchain.tar.gz && break
+            sleep 15
+          done
+          test -s toolchain.tar.gz
+          tar -xf toolchain.tar.gz
+          rm toolchain.tar.gz
+
+      - name: Apply Clang compiler flags workaround
+        working-directory: ./kernel-6.6
+        run: |
+          sed -i '1i #pragma GCC diagnostic ignored "-Warray-bounds"' include/linux/signal.h
+
+      - name: Cache Bazel
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/bazel
+            ~/.cache/bazelisk
+          key: bazel-cache-${{ runner.os }}-${{ hashFiles('kernel/WORKSPACE') }}
+
+      - name: Build kernel
+        run: |
+          chmod +x build_kernel.sh
+          bash build_kernel.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: a05m-kernel-${{ github.run_number }}
+          path: "*.zip"
+          retention-days: 14
