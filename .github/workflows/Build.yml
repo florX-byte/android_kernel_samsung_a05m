@@ -42,11 +42,6 @@ jobs:
           tar -xf toolchain.tar.gz
           rm toolchain.tar.gz
 
-      - name: Apply Clang compiler flags workaround
-        working-directory: ./kernel-6.6
-        run: |
-          sed -i '1i #pragma GCC diagnostic ignored "-Warray-bounds"' include/linux/signal.h
-
       - name: Cache Bazel
         uses: actions/cache@v4
         with:

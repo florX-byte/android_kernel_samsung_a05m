@@ -1,8 +1,20 @@
 #!/bin/bash
 set -e
 
+SIGNAL_H="kernel-6.6/include/linux/signal.h"
+PRAGMA_LINE='#pragma GCC diagnostic ignored "-Warray-bounds"'
+if [ -f "${SIGNAL_H}" ] && ! grep -qF "${PRAGMA_LINE}" "${SIGNAL_H}"; then
+  sed -i "1i ${PRAGMA_LINE}" "${SIGNAL_H}"
+fi
+
+PYTHON_BIN="$(command -v python3 || command -v python)"
+if [ -z "${PYTHON_BIN}" ]; then
+  echo "Error: python3/python not found in PATH" >&2
+  exit 1
+fi
+
 cd kernel
-python kernel_device_modules-6.6/scripts/gen_build_config.py \
+"${PYTHON_BIN}" kernel_device_modules-6.6/scripts/gen_build_config.py \
   --kernel-defconfig mediatek-bazel_defconfig \
   --kernel-defconfig-overlays "mt6768_overlay.config S96818AA1.config S96818AA1_debug.config" \
   --kernel-build-config-overlays "" \
@@ -27,6 +39,12 @@ ZIP_NAME="A05m-6.6-${KERNEL_NAME:-TragicHorizon}-$(date +%Y%m%d).zip"
 
 echo "=== Daftar file hasil build di ${DIST_PATH} ==="
 find "${DIST_PATH}" -maxdepth 2 -type f
+
+# Bersihkan artefak lama agar tidak ikut ter-package jika build baru tidak menghasilkannya
+rm -f "${AK3_DIR}/Image.gz" \
+      "${AK3_DIR}/new_vendor_boot.img" \
+      "${AK3_DIR}/new_system_dlkm.img" \
+      "${AK3_DIR}/new_vendor_dlkm.img"
 
 # Image.gz wajib ada
 IMAGE_PATH="$(find "${DIST_PATH}" -name "Image.gz" | head -n 1)"
