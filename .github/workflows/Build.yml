@@ -41,6 +41,9 @@ jobs:
           chmod +x tools/magiskboot
           rm -f magisk.apk
 
+          #install gdown
+          pip install gdown
+
           # Ganti ID_GOOGLE_DRIVE di bawah dengan ID file 3 partisi stok kamu
           gdown "https://drive.google.com/file/d/1X-Ur5Wk7l8YWuYughglNvz2ScP_x4vEy/view?usp=drivesdk" -O stock_imgs/stock_lkm.zip
 
