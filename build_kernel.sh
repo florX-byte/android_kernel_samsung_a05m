@@ -61,6 +61,23 @@ mkdir -p "${MOD_POOL}"
 find "${DIST_PATH}" -name "*.ko" -exec cp -f {} "${MOD_POOL}/" \;
 echo "Total .ko hasil compile: $(ls -1 "${MOD_POOL}" | wc -l)"
 
+if [ -f "stock_imgs/stock_lkm.zip" ]; then
+  echo "=== Mengekstrak stock_lkm.zip ==="
+  unzip -o "stock_imgs/stock_lkm.zip" -d "stock_imgs/"
+fi
+
+# Extracting stock partition as reference 
+for part in vendor_boot vendor_dlkm system_dlkm; do
+  found_img="$(find stock_imgs -iname "${part}.img" | head -n 1)"
+  if [ -n "${found_img}" ] && [ "${found_img}" != "stock_imgs/${part}.img" ]; then
+    cp -f "${found_img}" "stock_imgs/${part}.img"
+  fi
+  if [ ! -f "stock_imgs/${part}.img" ]; then
+    echo "Error: stock_imgs/${part}.img tidak ditemukan!" >&2
+    exit 1
+  fi
+done
+
 # 1. Repack vendor_boot.img -> AnyKernel3/new_vendor_boot.img
 if [ -f "stock_imgs/vendor_boot.img" ]; then
   echo "=== Repacking vendor_boot.img ==="
