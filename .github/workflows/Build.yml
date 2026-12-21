@@ -29,7 +29,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential bc bison flex libssl-dev \
             libncurses-dev python3 python3-pip zip unzip rsync kmod cpio \
-            device-tree-compiler default-jdk git curl patch
+            device-tree-compiler default-jdk git curl patch \
+            erofs-utils android-sdk-libsparse-utils lz4
+
+      - name: Download magiskboot & stock LKM partitions
+        run: |
+          mkdir -p stock_imgs tools
+          # Ambil magiskboot x86_64 dari rilis resmi Magisk
+          curl -sL "https://github.com/topjohnwu/Magisk/releases/download/v31.1/Magisk-v31.1.apk" -o magisk.apk
+          unzip -p magisk.apk lib/x86_64/libmagiskboot.so > tools/magiskboot
+          chmod +x tools/magiskboot
+          rm -f magisk.apk
+
+          # Ganti ID_GOOGLE_DRIVE di bawah dengan ID file 3 partisi stok kamu
+          gdown "https://drive.google.com/file/d/1X-Ur5Wk7l8YWuYughglNvz2ScP_x4vEy/view?usp=drivesdk" -O stock_imgs/stock_lkm.zip
 
       - name: Download toolchain (Google Drive - Samsung OSS)
         run: |

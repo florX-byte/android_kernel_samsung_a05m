@@ -54,19 +54,57 @@ if [ -z "${IMAGE_PATH}" ]; then
 fi
 cp -f "${IMAGE_PATH}" "${AK3_DIR}/Image.gz"
 
-# Salin partisi LKM jika dihasilkan oleh build
-for artifact_name in "vendor_boot.img" "system_dlkm.img" "vendor_dlkm.img"; do
-  found_path="$(find "${DIST_PATH}" -name "${artifact_name}" | head -n 1)"
-  if [ -n "${found_path}" ]; then
-    case "${artifact_name}" in
-      vendor_boot.img) dest_name="new_vendor_boot.img" ;;
-      system_dlkm.img) dest_name="new_system_dlkm.img" ;;
-      vendor_dlkm.img) dest_name="new_vendor_dlkm.img" ;;
-    esac
-    echo "Copying ${artifact_name} -> ${dest_name}"
-    cp -f "${found_path}" "${AK3_DIR}/${dest_name}"
-  else
-    echo "Info: '${artifact_name}' tidak ditemukan di dist, dilewati."
+# Kumpulkan semua modul .ko hasil build ke satu folder datar
+MOD_POOL="out/ko_pool"
+rm -rf "${MOD_POOL}" work_vboot work_vendor_dlkm work_system_dlkm
+mkdir -p "${MOD_POOL}"
+find "${DIST_PATH}" -name "*.ko" -exec cp -f {} "${MOD_POOL}/" \;
+echo "Total .ko hasil compile: $(ls -1 "${MOD_POOL}" | wc -l)"
+
+# 1. Repack vendor_boot.img -> AnyKernel3/new_vendor_boot.img
+if [ -f "stock_imgs/vendor_boot.img" ]; then
+  echo "=== Repacking vendor_boot.img ==="
+  mkdir -p work_vboot/ramdisk
+  "${PYTHON_BIN}" -c '
+import struct
+data = open("stock_imgs/vendor_boot.img", "rb").read()
+_, _, _, _, rdisk_sz, _, dtb_sz = struct.unpack("<8sIIIIII", data[:32])
+al = lambda x: (x + 4095) & ~4095
+open("work_vboot/vboot_clean.img", "wb").write(data[:4096 + al(rdisk_sz) + al(dtb_sz) + 4096])
+'
+  (
+    cd work_vboot
+    ../tools/magiskboot unpack vboot_clean.img
+    cd ramdisk
+    cpio -idm < ../vendor_ramdisk.cpio
+    for ko in lib/modules/*.ko; do
+      [ -f "$ko" ] || continue
+      base="$(basename "$ko")"
+      [ -f "../../${MOD_POOL}/${base}" ] && cp -f "../../${MOD_POOL}/${base}" "$ko"
+    done
+    find . | cpio -H newc -o > ../vendor_ramdisk.cpio
+    cd ..
+    ../tools/magiskboot repack vboot_clean.img "../${AK3_DIR}/new_vendor_boot.img"
+  )
+fi
+
+# 2. Repack vendor_dlkm.img & system_dlkm.img (EROFS)
+for part in vendor_dlkm system_dlkm; do
+  if [ -f "stock_imgs/${part}.img" ]; then
+    echo "=== Repacking ${part}.img ==="
+    mkdir -p "work_${part}"
+    if file "stock_imgs/${part}.img" | grep -q "Android sparse image"; then
+      simg2img "stock_imgs/${part}.img" "work_${part}/raw.img"
+    else
+      cp -f "stock_imgs/${part}.img" "work_${part}/raw.img"
+    fi
+    fsck.erofs --extract="work_${part}/dir" "work_${part}/raw.img"
+    for ko in "work_${part}/dir/lib/modules/"*.ko; do
+      [ -f "$ko" ] || continue
+      base="$(basename "$ko")"
+      [ -f "${MOD_POOL}/${base}" ] && cp -f "${MOD_POOL}/${base}" "$ko"
+    done
+    mkfs.erofs -zlz4hc --mount-point="/${part}" "${AK3_DIR}/new_${part}.img" "work_${part}/dir"
   fi
 done
 
