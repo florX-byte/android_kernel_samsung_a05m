@@ -18,7 +18,82 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/pm_wakeup.h>
+#include <linux/reboot.h>
 #include <linux/regmap.h>
+#include <linux/spinlock.h>
+#include <linux/workqueue.h>
+
+extern int mtk_pmic_pwrkey_status(void);
+
+static DEFINE_SPINLOCK(twrp_combo_lock);
+static bool volup_held;
+static int combo_hold_ms;
+static unsigned int combo_gen;
+static struct wakeup_source *combo_ws;
+static void twrp_combo_work_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(twrp_combo_work, twrp_combo_work_fn);
+
+static bool is_pwrkey_pressed(void)
+{
+	int (*pwrkey_fn)(void);
+	int ret = 0;
+
+	pwrkey_fn = symbol_get(mtk_pmic_pwrkey_status);
+	if (pwrkey_fn) {
+		ret = pwrkey_fn();
+		symbol_put(mtk_pmic_pwrkey_status);
+	}
+	return ret == 1;
+}
+
+static void twrp_combo_work_fn(struct work_struct *work)
+{
+	unsigned long flags;
+	unsigned int gen;
+	bool pwrkey_down;
+	bool do_reboot = false;
+	struct wakeup_source *ws;
+
+	spin_lock_irqsave(&twrp_combo_lock, flags);
+	if (!volup_held) {
+		combo_hold_ms = 0;
+		spin_unlock_irqrestore(&twrp_combo_lock, flags);
+		return;
+	}
+	gen = combo_gen;
+	ws = combo_ws;
+	if (ws)
+		__pm_wakeup_event(ws, 600);
+	spin_unlock_irqrestore(&twrp_combo_lock, flags);
+
+	pwrkey_down = is_pwrkey_pressed();
+
+	spin_lock_irqsave(&twrp_combo_lock, flags);
+	if (!volup_held || gen != combo_gen) {
+		spin_unlock_irqrestore(&twrp_combo_lock, flags);
+		return;
+	}
+
+	if (pwrkey_down) {
+		combo_hold_ms += 500;
+		if (combo_hold_ms >= 3000) {
+			volup_held = false;
+			combo_hold_ms = 0;
+			do_reboot = true;
+		}
+	} else {
+		combo_hold_ms = 0;
+	}
+
+	if (!do_reboot)
+		schedule_delayed_work(&twrp_combo_work, msecs_to_jiffies(500));
+	spin_unlock_irqrestore(&twrp_combo_lock, flags);
+
+	if (do_reboot) {
+		pr_emerg("mtk-kpd: Power + VolUp held for 3s, rebooting to recovery!\n");
+		kernel_restart("recovery");
+	}
+}
 
 #define KPD_NAME	"mtk-kpd"
 
@@ -119,6 +194,24 @@ static void kpd_keymap_handler(unsigned long data)
 			input_report_key(keypad->input_dev, keycode, pressed);
 			input_sync(keypad->input_dev);
 			pr_notice("report Linux keycode = %d\n", keycode);
+
+			if (keycode == KEY_VOLUMEUP) {
+				unsigned long flags;
+
+				spin_lock_irqsave(&twrp_combo_lock, flags);
+				combo_gen++;
+				volup_held = !!pressed;
+				combo_hold_ms = 0;
+				if (volup_held) {
+					combo_ws = keypad->suspend_lock;
+					mod_delayed_work(system_wq,
+							 &twrp_combo_work,
+							 msecs_to_jiffies(500));
+				} else {
+					cancel_delayed_work(&twrp_combo_work);
+				}
+				spin_unlock_irqrestore(&twrp_combo_lock, flags);
+			}
 		}
 	}
 
@@ -312,8 +405,18 @@ err_unprepare_clk:
 static int kpd_pdrv_remove(struct platform_device *pdev)
 {
 	struct mtk_keypad *keypad = platform_get_drvdata(pdev);
+	unsigned long flags;
 
 	tasklet_kill(&keypad->tasklet);
+
+	spin_lock_irqsave(&twrp_combo_lock, flags);
+	combo_gen++;
+	volup_held = false;
+	combo_hold_ms = 0;
+	combo_ws = NULL;
+	spin_unlock_irqrestore(&twrp_combo_lock, flags);
+
+	cancel_delayed_work_sync(&twrp_combo_work);
 	wakeup_source_unregister(keypad->suspend_lock);
 	input_unregister_device(keypad->input_dev);
 	clk_disable_unprepare(keypad->clk);
