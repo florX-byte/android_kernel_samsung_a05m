@@ -68,7 +68,7 @@ fi
 
 # Extracting stock partition as reference 
 for part in vendor_boot vendor_dlkm system_dlkm; do
-  found_img="$(find stock_imgs -iname "${part}.img" | head -n 1)"
+  found_img="$(find stock_imgs -iname "${part}*.img" | head -n 1)"
   if [ -n "${found_img}" ] && [ "${found_img}" != "stock_imgs/${part}.img" ]; then
     cp -f "${found_img}" "stock_imgs/${part}.img"
   fi
@@ -77,6 +77,7 @@ for part in vendor_boot vendor_dlkm system_dlkm; do
     exit 1
   fi
 done
+
 
 # 1. Repack vendor_boot.img -> AnyKernel3/new_vendor_boot.img
 if [ -f "stock_imgs/vendor_boot.img" ]; then
