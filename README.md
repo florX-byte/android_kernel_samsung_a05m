@@ -47,6 +47,6 @@ Custom Linux `6.6` Kernel for **Samsung Galaxy A05 (A055F/M)** running **One UI 
 
 ## Credits & Acknowledgments
 - **Samsung Open Source** for the base `6.6` kernel source
-- **[Theman-Fromfar / a055perf](https://t.me)** for the base `a05m` `6.6` build structure
-- **[rsuntk](https://github.com)** for KernelSU/RKSU references on `a05m`
+- **[Theman-Fromfar](https://github.com/Theman-Fromfar)** for the base `a05m` `6.6` build structure
+- **[rsuntk](https://github.com/rsuntk)** for KernelSU/RKSU references on `a05m`
 - **KernelSU Next & SUSFS** teams
