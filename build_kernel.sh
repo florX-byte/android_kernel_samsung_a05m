@@ -66,7 +66,7 @@ if [ -f "stock_imgs/stock_lkm.zip" ]; then
   unzip -o "stock_imgs/stock_lkm.zip" -d "stock_imgs/"
 fi
 
-# Extracting stock partition as reference 
+# Extracting stock partition as reference
 for part in vendor_boot vendor_dlkm system_dlkm; do
   found_img="$(find stock_imgs -iname "${part}*.img" | head -n 1)"
   if [ -n "${found_img}" ] && [ "${found_img}" != "stock_imgs/${part}.img" ]; then
@@ -78,31 +78,37 @@ for part in vendor_boot vendor_dlkm system_dlkm; do
   fi
 done
 
-
 # 1. Repack vendor_boot.img -> AnyKernel3/new_vendor_boot.img
 if [ -f "stock_imgs/vendor_boot.img" ]; then
   echo "=== Repacking vendor_boot.img ==="
   mkdir -p work_vboot/ramdisk
-  "${PYTHON_BIN}" -c '
-import struct
-data = open("stock_imgs/vendor_boot.img", "rb").read()
-_, _, _, _, rdisk_sz, _, dtb_sz = struct.unpack("<8sIIIIII", data[:32])
-al = lambda x: (x + 4095) & ~4095
-open("work_vboot/vboot_clean.img", "wb").write(data[:4096 + al(rdisk_sz) + al(dtb_sz) + 4096])
-'
+  cp -f "stock_imgs/vendor_boot.img" "work_vboot/vendor_boot.img"
   (
     cd work_vboot
-    ../tools/magiskboot unpack vboot_clean.img
+    ../tools/magiskboot unpack vendor_boot.img
+
+    if [ -f "vendor_ramdisk.cpio" ]; then
+      CPIO_TARGET="$(pwd)/vendor_ramdisk.cpio"
+    else
+      CPIO_TARGET="$(find "$(pwd)/vendor_ramdisk" -maxdepth 2 -name "*.cpio" | head -n 1)"
+    fi
+
+    if [ -z "${CPIO_TARGET}" ] || [ ! -f "${CPIO_TARGET}" ]; then
+      echo "Error: file cpio ramdisk tidak ditemukan setelah unpack!" >&2
+      ls -laR
+      exit 1
+    fi
+
     cd ramdisk
-    cpio -idm < ../vendor_ramdisk.cpio
+    cpio -idm < "${CPIO_TARGET}"
     for ko in lib/modules/*.ko; do
       [ -f "$ko" ] || continue
       base="$(basename "$ko")"
       [ -f "../../${MOD_POOL}/${base}" ] && cp -f "../../${MOD_POOL}/${base}" "$ko"
     done
-    find . | cpio -H newc -o > ../vendor_ramdisk.cpio
+    find . | cpio -H newc -o > "${CPIO_TARGET}"
     cd ..
-    ../tools/magiskboot repack vboot_clean.img "../${AK3_DIR}/new_vendor_boot.img"
+    ../tools/magiskboot repack vendor_boot.img "../${AK3_DIR}/new_vendor_boot.img"
   )
 fi
 
