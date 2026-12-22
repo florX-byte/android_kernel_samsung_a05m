@@ -62,9 +62,14 @@ find "${DIST_PATH}" -name "*.ko" -exec cp -f {} "${MOD_POOL}/" \;
 echo "Total .ko hasil compile: $(ls -1 "${MOD_POOL}" | wc -l)"
 echo "Ukuran MOD_POOL sebelum strip: $(du -sh "${MOD_POOL}" | cut -f1)"
 
-STRIP_BIN="$(find "${PWD}/kernel" -maxdepth 6 -name "llvm-strip" \( -type f -o -type l \) 2>/dev/null | head -n 1)"
+STRIP_BIN="$(find "${PWD}/kernel/prebuilts" "${PWD}/prebuilts" -maxdepth 11 -name "llvm-strip" \( -type f -o -type l \) 2>/dev/null | head -n 1)"
 if [ -z "${STRIP_BIN}" ]; then
   STRIP_BIN="$(command -v llvm-strip || command -v aarch64-linux-gnu-strip || true)"
+fi
+if [ -z "${STRIP_BIN}" ]; then
+  echo "Installing binutils-aarch64-linux-gnu sebagai fallback..."
+  sudo apt-get update -qq && sudo apt-get install -y -qq binutils-aarch64-linux-gnu
+  STRIP_BIN="$(command -v aarch64-linux-gnu-strip || true)"
 fi
 if [ -n "${STRIP_BIN}" ]; then
   echo "Stripping debug symbols dengan: ${STRIP_BIN}"
@@ -73,6 +78,7 @@ else
   echo "Error: binary strip untuk aarch64 tidak ditemukan!" >&2
   exit 1
 fi
+
 echo "Ukuran MOD_POOL sesudah strip: $(du -sh "${MOD_POOL}" | cut -f1)"
 
 if [ -f "stock_imgs/stock_lkm.zip" ]; then
