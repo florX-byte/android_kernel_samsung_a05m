@@ -85,30 +85,61 @@ if [ -f "stock_imgs/vendor_boot.img" ]; then
   cp -f "stock_imgs/vendor_boot.img" "work_vboot/vendor_boot.img"
   (
     cd work_vboot
-    ../tools/magiskboot unpack vendor_boot.img
+    ORIG_SIZE="$(stat -c%s vendor_boot.img)"
+
+    AVB_ORIG_SIZE="$("${PYTHON_BIN}" -c '
+import struct
+with open("vendor_boot.img", "rb") as f:
+    f.seek(-64, 2)
+    footer = f.read(64)
+print(struct.unpack(">Q", footer[12:20])[0] if footer[:4] == b"AVBf" else 0)
+')"
+    if [ "${AVB_ORIG_SIZE}" -gt 0 ]; then
+      truncate -s "${AVB_ORIG_SIZE}" vendor_boot.img
+    fi
+
+    UNPACK_LOG="$(../tools/magiskboot unpack -n vendor_boot.img 2>&1 || true)"
+    echo "${UNPACK_LOG}"
+
+    RAMDISK_SZ="$(echo "${UNPACK_LOG}" | awk '/^RAMDISK_SZ/{gsub(/[^0-9]/,"",$2); print $2}')"
+    PAGESIZE="$(echo "${UNPACK_LOG}" | awk '/^PAGESIZE/{gsub(/[^0-9]/,"",$2); print $2}')"
+    if [ -z "${RAMDISK_SZ}" ] || [ -z "${PAGESIZE}" ]; then
+      echo "Error: gagal membaca RAMDISK_SZ atau PAGESIZE!" >&2
+      exit 1
+    fi
 
     if [ -f "vendor_ramdisk.cpio" ]; then
       CPIO_TARGET="$(pwd)/vendor_ramdisk.cpio"
     else
       CPIO_TARGET="$(find "$(pwd)/vendor_ramdisk" -maxdepth 2 -name "*.cpio" | head -n 1)"
     fi
-
     if [ -z "${CPIO_TARGET}" ] || [ ! -f "${CPIO_TARGET}" ]; then
-      echo "Error: file cpio ramdisk tidak ditemukan setelah unpack!" >&2
+      echo "Error: target ramdisk tidak ditemukan setelah unpack!" >&2
       ls -laR
       exit 1
     fi
 
+    dd if=vendor_boot.img of=full_ramdisk.lz4 bs="${PAGESIZE}" skip=1 iflag=count_bytes count="${RAMDISK_SZ}"
+    ../tools/magiskboot decompress full_ramdisk.lz4 raw_ramdisk.cpio
+
     cd ramdisk
-    cpio -idm < "${CPIO_TARGET}"
-    for ko in lib/modules/*.ko; do
-      [ -f "$ko" ] || continue
+    cpio -idm < ../raw_ramdisk.cpio
+    REPLACED=0
+    while IFS= read -r -d '' ko; do
       base="$(basename "$ko")"
-      [ -f "../../${MOD_POOL}/${base}" ] && cp -f "../../${MOD_POOL}/${base}" "$ko"
-    done
-    find . | cpio -H newc -o > "${CPIO_TARGET}"
+      if [ -f "../../${MOD_POOL}/${base}" ]; then
+        cp -f "../../${MOD_POOL}/${base}" "$ko"
+        REPLACED=$((REPLACED + 1))
+      fi
+    done < <(find lib/modules -name "*.ko" -print0)
+    echo "Total .ko vendor_boot yang diganti: ${REPLACED}"
+
+    find . | cpio -H newc -o > ../new_raw_ramdisk.cpio
     cd ..
-    ../tools/magiskboot repack vendor_boot.img "../${AK3_DIR}/new_vendor_boot.img"
+
+    ../tools/magiskboot compress=lz4_lg new_raw_ramdisk.cpio "${CPIO_TARGET}"
+    ../tools/magiskboot repack -n vendor_boot.img "../${AK3_DIR}/new_vendor_boot.img"
+    truncate -s "${ORIG_SIZE}" "../${AK3_DIR}/new_vendor_boot.img"
   )
 fi
 
@@ -123,11 +154,15 @@ for part in vendor_dlkm system_dlkm; do
       cp -f "stock_imgs/${part}.img" "work_${part}/raw.img"
     fi
     fsck.erofs --extract="work_${part}/dir" "work_${part}/raw.img"
-    for ko in "work_${part}/dir/lib/modules/"*.ko; do
-      [ -f "$ko" ] || continue
+    REPLACED=0
+    while IFS= read -r -d '' ko; do
       base="$(basename "$ko")"
-      [ -f "${MOD_POOL}/${base}" ] && cp -f "${MOD_POOL}/${base}" "$ko"
-    done
+      if [ -f "${MOD_POOL}/${base}" ]; then
+        cp -f "${MOD_POOL}/${base}" "$ko"
+        REPLACED=$((REPLACED + 1))
+      fi
+    done < <(find "work_${part}/dir/lib/modules" -name "*.ko" -print0)
+    echo "Total .ko ${part} yang diganti: ${REPLACED}"
     mkfs.erofs -zlz4hc --mount-point="/${part}" "${AK3_DIR}/new_${part}.img" "work_${part}/dir"
   fi
 done
