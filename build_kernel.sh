@@ -54,12 +54,26 @@ if [ -z "${IMAGE_PATH}" ]; then
 fi
 cp -f "${IMAGE_PATH}" "${AK3_DIR}/Image.gz"
 
-# Kumpulkan semua modul .ko hasil build ke satu folder datar
+# Kumpulkan semua modul .ko hasil build ke satu folder datar lalu strip debug symbol
 MOD_POOL="out/ko_pool"
 rm -rf "${MOD_POOL}" work_vboot work_vendor_dlkm work_system_dlkm
 mkdir -p "${MOD_POOL}"
 find "${DIST_PATH}" -name "*.ko" -exec cp -f {} "${MOD_POOL}/" \;
 echo "Total .ko hasil compile: $(ls -1 "${MOD_POOL}" | wc -l)"
+echo "Ukuran MOD_POOL sebelum strip: $(du -sh "${MOD_POOL}" | cut -f1)"
+
+STRIP_BIN="$(find "${PWD}/kernel" -maxdepth 6 -name "llvm-strip" \( -type f -o -type l \) 2>/dev/null | head -n 1)"
+if [ -z "${STRIP_BIN}" ]; then
+  STRIP_BIN="$(command -v llvm-strip || command -v aarch64-linux-gnu-strip || true)"
+fi
+if [ -n "${STRIP_BIN}" ]; then
+  echo "Stripping debug symbols dengan: ${STRIP_BIN}"
+  "${STRIP_BIN}" --strip-debug "${MOD_POOL}"/*.ko
+else
+  echo "Error: binary strip untuk aarch64 tidak ditemukan!" >&2
+  exit 1
+fi
+echo "Ukuran MOD_POOL sesudah strip: $(du -sh "${MOD_POOL}" | cut -f1)"
 
 if [ -f "stock_imgs/stock_lkm.zip" ]; then
   echo "=== Mengekstrak stock_lkm.zip ==="
@@ -166,6 +180,9 @@ for part in vendor_dlkm system_dlkm; do
     mkfs.erofs -zlz4hc --mount-point="/${part}" "${AK3_DIR}/new_${part}.img" "work_${part}/dir"
   fi
 done
+
+echo "=== Ukuran artefak final di ${AK3_DIR} ==="
+ls -lh "${AK3_DIR}"/*.img "${AK3_DIR}/Image.gz"
 
 (
   cd "${AK3_DIR}"
