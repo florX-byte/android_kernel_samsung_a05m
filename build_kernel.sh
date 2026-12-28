@@ -11,9 +11,7 @@ BUILD_MODE="user"
 
 ROOT_DIR="$(pwd)"
 OUT_BASE="${ROOT_DIR}/out/target/product/${TARGET_DEVICE}/obj"
-KERNEL_OBJ_DIR="${OUT_BASE}/KERNEL_OBJ"
-KLEAF_OUT_DIR="${OUT_BASE}/KLEAF_OBJ"
-DIST_PATH="${KLEAF_OUT_DIR}/dist"
+DIST_PATH="${OUT_BASE}/KLEAF_OBJ/dist"
 AK3_DIR="${ROOT_DIR}/AnyKernel3"
 STOCK_DIR="${ROOT_DIR}/stock_imgs"
 TOOLS_DIR="${ROOT_DIR}/tools"
@@ -40,7 +38,7 @@ find_tool() {
 }
 
 # Terapkan pragma jika diperlukan sebelum kompilasi
-SIGNAL_H="${ROOT_DIR}/kernel-6.6/include/linux/signal.h"
+SIGNAL_H="kernel-6.6/include/linux/signal.h"
 PRAGMA_LINE='#pragma GCC diagnostic ignored "-Warray-bounds"'
 if [ -f "${SIGNAL_H}" ] && ! grep -qF "${PRAGMA_LINE}" "${SIGNAL_H}"; then
   sed -i "1i ${PRAGMA_LINE}" "${SIGNAL_H}"
@@ -52,22 +50,22 @@ if [ -z "${PYTHON_BIN}" ]; then
   exit 1
 fi
 
-mkdir -p "${KERNEL_OBJ_DIR}" "${KLEAF_OUT_DIR}" "${MOD_POOL}"
+mkdir -p "${OUT_BASE}/KERNEL_OBJ" "${OUT_BASE}/KLEAF_OBJ" "${MOD_POOL}"
 
-# Generate build config & jalankan Kleaf build
+# Inisiasi Kleaf build (pakai path relatif dari dalam kernel/ agar _setup_env.sh tidak dobel path)
 (
-  cd "${ROOT_DIR}/kernel"
+  cd kernel
   "${PYTHON_BIN}" kernel_device_modules-6.6/scripts/gen_build_config.py \
     --kernel-defconfig "${DEFCONFIG_BASE}" \
     --kernel-defconfig-overlays "${DEFCONFIG_OVERLAYS}" \
     --kernel-build-config-overlays "" \
     -m "${BUILD_MODE}" \
-    -o "${KERNEL_OBJ_DIR}/build.config"
+    -o ../out/target/product/a05m/obj/KERNEL_OBJ/build.config
 
   export DEVICE_MODULES_DIR="kernel_device_modules-6.6"
-  export BUILD_CONFIG="${KERNEL_OBJ_DIR}/build.config"
-  export OUT_DIR="${KLEAF_OUT_DIR}"
-  export DIST_DIR="${DIST_PATH}"
+  export BUILD_CONFIG="../out/target/product/a05m/obj/KERNEL_OBJ/build.config"
+  export OUT_DIR="../out/target/product/a05m/obj/KLEAF_OBJ"
+  export DIST_DIR="../out/target/product/a05m/obj/KLEAF_OBJ/dist"
   export DEFCONFIG_OVERLAYS
   export PROJECT="${PROJECT_NAME}"
   export MODE="${BUILD_MODE}"
